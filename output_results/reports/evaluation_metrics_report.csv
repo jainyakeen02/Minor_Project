@@ -1,0 +1,15 @@
+Evaluation Metric,Scope / Class,Value (%),Decimal
+Overall Accuracy (OA),Global,82.05%,0.8205
+Precision (Changed),Class 1 (Changed),28.33%,0.2833
+Recall / Sensitivity (Changed),Class 1 (Changed),32.43%,0.3243
+F1-Score (Dice) (Changed),Class 1 (Changed),30.24%,0.3024
+Intersection over Union (IoU),Class 1 (Changed),17.81%,0.1781
+Dice Similarity Coefficient,Class 1 (Changed),30.24%,0.3024
+Specificity / TNR,Class 0 (Unchanged),88.81%,0.8881
+Precision (Unchanged),Class 0 (Unchanged),90.60%,0.9060
+Recall (Unchanged),Class 0 (Unchanged),88.81%,0.8881
+F1-Score (Unchanged),Class 0 (Unchanged),89.70%,0.8970
+IoU (Unchanged),Class 0 (Unchanged),81.32%,0.8132
+Macro Average F1,Macro Average,59.97%,0.5997
+Macro Average IoU (mIoU),Macro Average,49.57%,0.4957
+Matthews Correlation Coeff (MCC),Correlation,20.05%,0.2005

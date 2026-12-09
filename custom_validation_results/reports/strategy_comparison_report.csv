@@ -1,0 +1,7 @@
+Strategy,Changed Pixels,Estimated Area (ha),Overall Accuracy,Precision,Recall,F1-Score,IoU
+"1. Baseline (tau = 0.50, Raw)","211,453",5.286 ha,35.67%,15.03%,50.52%,23.17%,13.10%
+2. Optimal Threshold (tau* = 0.10),"223,375",5.584 ha,33.14%,15.04%,53.42%,23.47%,13.30%
+3. Otsu Adaptive Auto-Threshold,"211,249",5.281 ha,35.71%,15.03%,50.47%,23.16%,13.10%
+4. Optimal tau* (0.10) + Morphological Cleanup,"222,678",5.567 ha,33.27%,15.03%,53.19%,23.43%,13.27%
+5. Multi-Res CV + Radiometric/SSIM Refinement,"52,484",1.312 ha,77.24%,38.86%,32.43%,35.35%,21.47%
+★ Ground Truth (IGN Reference),"62,904",1.573 ha,100.00%,100.00%,100.00%,100.00%,100.00%

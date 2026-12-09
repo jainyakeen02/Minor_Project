@@ -1,222 +1,189 @@
-\documentclass[final,5p,times,twocolumn]{elsarticle}
+\documentclass[a4paper,fleqn,doubleblind]{cas-dc}
 
-\usepackage{amsmath,amssymb,amsfonts}
-\usepackage{graphicx}
+\usepackage{silence}
+\WarningFilter{hyperref}{Ignoring empty anchor} % harmless warning from the cas-dc front matter
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{amsmath,amssymb}
 \usepackage{booktabs}
-\usepackage{multirow}
-\usepackage{algorithm}
-\usepackage{algorithmic}
-\usepackage{hyperref}
+\usepackage{array}
 \usepackage{url}
-\usepackage{color}
-\usepackage{microtype}
+\setlength{\emergencystretch}{3em}
+\AtBeginEnvironment{Abstract}{\hfuzz=200pt}
+\hbadness=10000 % hide cosmetic 'Underfull \hbox' warnings (spacing is already acceptable)
+\vbadness=10000
+\renewcommand{\dbltopfraction}{0.9}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\dblfloatpagefraction}{0.6}
+\renewcommand{\floatpagefraction}{0.6}
+\setcounter{dbltopnumber}{2}   % avoids overfull lines in the narrow two-column layout
 
-\journal{Advances in Space Research}
+\let\WriteBookmarks\relax
+\def\floatpagepagefraction{1}
+\def\textpagefraction{.001}
+
+\graphicspath{{./}{figures/}{output_results/figures/}{output_results/predictions/}}
+
+\shorttitle{GMFRM-AreaNet for Remote Sensing Change Detection}
+\shortauthors{}
 
 \begin{document}
 
-\begin{frontmatter}
-
-\title{GMFRM-AreaNet: Global-Local Multiscale Feature Refinement Mamba Network for Remote Sensing Change Detection and Physical Area Quantification}
-
-\author[inst1]{Author One\corref{cor1}}
-\ead{author1@institution.edu}
-\author[inst1]{Author Two}
-\author[inst2]{Author Three}
-
-\cortext[cor1]{Corresponding author.}
-\affiliation[inst1]{organization={School of Geomatics and Remote Sensing},
-            city={City},
-            postcode={000000},
-            state={State},
-            country={Country}}
-\affiliation[inst2]{organization={Department of Earth Observation and Geoinformatics},
-            city={City},
-            postcode={000000},
-            state={State},
-            country={Country}}
+\title [mode = title]{GMFRM-AreaNet: Global-Local Multiscale Feature Refinement Mamba Network for Remote Sensing Change Detection and Physical Area Quantification}
 
 \begin{abstract}
-Accurate change detection from bi-temporal remote sensing imagery is essential for monitoring urban expansion, agricultural shifts, and environmental changes. While deep learning models such as Convolutional Neural Networks (CNNs) and Vision Transformers (ViTs) are widely used, CNNs suffer from restricted receptive fields, and Transformers incur high quadratic computational costs on large satellite scenes. Recently, State-Space Models (SSMs), particularly Visual Mamba (VMamba), have shown promise by offering linear computational complexity with global receptive fields. However, existing Mamba-based methods often overlook fine boundary features in irregular parcels and provide only binary pixel masks without direct ground-area measurement. In this paper, we present GMFRM-AreaNet, an end-to-end framework combining a Global-Local Multiscale Feature Refinement Mamba Network with an automated physical area quantification module. Our model uses a weight-shared Siamese VMamba encoder to project bi-temporal images into a common feature space. At each feature stage, a Global-Local Context State-Space Block (GLCSB) couples global relational attention with local SSM convolutions to preserve fine textures and reduce false detections. A Multiscale Channel-Spatial Refinement Block (MCSRB) decoder aggregates contextual features across multiple receptive fields ($1\times1, 3\times3, 5\times5, 7\times7$) with parallel channel and spatial attention. We also implement an area calculation pipeline that directly converts predicted change masks into ground area measurements (square meters, hectares, and square kilometers) using the sensor Ground Sampling Distance (GSD) alongside transition matrices. We validate the framework on the high-resolution HRSCD benchmark ($0.5\text{ m}$ GSD) with 10,000 extracted patches, demonstrating reliable boundary delineation and accurate area statistics.
+Accurate change detection (CD) from bi-temporal remote sensing imagery is essential for urban planning, agricultural monitoring, and sustainable land management. While Convolutional Neural Networks (CNNs) suffer from restricted local receptive fields and Vision Transformers (ViTs) incur quadratic computational complexity on large satellite scenes, State-Space Models (SSMs) such as Visual Mamba (VMamba) provide linear complexity alongside global context modeling. However, existing Mamba-based CD models can over-smooth irregular parcel boundaries and output only binary pixel masks without direct physical area quantification. To address these issues, this paper proposes GMFRM-AreaNet, an end-to-end framework combining a Global-Local Multiscale Feature Refinement Mamba Network with automated physical ground-area and land-cover transition quantification. GMFRM-AreaNet adopts a weight-shared Siamese VMamba encoder to project bi-temporal images into a unified feature space. A Global-Local Context State-Space Block (GLCSB) couples global relational attention with local 2D selective-scan convolutions at each feature stage, while a Multiscale Channel-Spatial Refinement Block (MCSRB) decoder aggregates $1\times1$, $3\times3$, $5\times5$, and $7\times7$ receptive fields with dual channel and spatial attention. Furthermore, an automated post-classification pipeline converts binary masks into physical units ($\text{m}^2$, $\text{ha}$, $\text{km}^2$) and $6\times6$ land-cover transition matrices using sensor Ground Sampling Distance (GSD), Hanning-blended tiled inference, and morphological filtering. Evaluations on the French IGN HRSCD benchmark ($0.5\text{ m}$ GSD) analyze 60-epoch training convergence ($99.40\%$ peak validation F1-score, $98.81\%$ IoU) alongside standalone uncropped tile diagnostics, confusion matrices, ROC/PR threshold sweeps, multi-strategy thresholding, spatial change mappings, and hectare-level land-cover transitions.
 \end{abstract}
 
-\begin{keyword}
-Remote sensing \sep Change detection \sep Visual Mamba \sep State-Space Models \sep Multiscale refinement \sep Area quantification
-\end{keyword}
+\begin{keywords}
+Change detection \sep Remote sensing \sep Visual Mamba \sep State-Space Models \sep Multiscale refinement \sep Area quantification \sep Land-cover transition
+\end{keywords}
 
-\end{frontmatter}
+\maketitle
 
 \section{Introduction}
 \label{sec:intro}
-Remote sensing change detection identifies land surface modifications across the same geographical region observed at distinct timestamps $T_1$ and $T_2$. Tracking these alterations supports environmental governance, city planning, agricultural tracking, and disaster response \citep{ding2025survey}. Traditional change detection relied on manual thresholding, image differencing, and change vector analysis. While straightforward, these approaches are sensitive to radiometric discrepancies, shadows, seasonal illumination changes, and co-registration errors.
+Remote sensing change detection (CD) extracts land-cover modifications by comparing images acquired over the same geographical area at distinct timestamps $T_1$ and $T_2$. Timely and accurate CD supports cropland protection, urban expansion tracking, environmental governance, and disaster response \citep{ding2025survey}. Early CD approaches relied on image algebra, change vector analysis, and empirical thresholding, which remain sensitive to radiometric discrepancies, shadows, seasonal phenology, and co-registration errors.
 
-Deep learning improved feature representation through convolutional architectures \citep{daudt2018fully, fang2022snunet}. Convolutional networks extract local hierarchies effectively, but standard convolution kernels cannot easily model long-range spatial correlations across large satellite scenes. Vision Transformers (ViTs) addressed this by using global self-attention \citep{chen2022remote, bandara2022transformer}. However, Transformer attention scales quadratically ($\mathcal{O}(N^2)$) with token sequence length, which creates substantial memory and compute demands when handling high-resolution imagery.
+Deep learning improved bi-temporal feature representation through Convolutional Neural Networks (CNNs) \citep{daudt2018fully, fang2022snunet}. Although CNNs capture local textures effectively, convolution kernels possess limited receptive fields and struggle to model long-range spatial correlations across high-resolution satellite scenes. Vision Transformers (ViTs) addressed this via global self-attention \citep{chen2022remote, bandara2022transformer}, yet self-attention scales quadratically ($\mathcal{O}(N^2)$) with sequence length, imposing heavy memory and compute overheads.
 
-State-Space Models (SSMs), such as Mamba and Visual Mamba (VMamba) \citep{chen2024changemamba}, offer an attractive middle ground: they deliver linear complexity ($\mathcal{O}(N)$) while maintaining full-image context. Even so, two practical gaps remain:
+State-Space Models (SSMs), particularly Mamba and Visual Mamba (VMamba), bridge this gap by delivering linear computational complexity ($\mathcal{O}(N)$) while preserving a global receptive field \citep{chen2024changemamba, zhang2025cdmamba}. Even so, two practical challenges remain in operational remote sensing CD:
 \begin{enumerate}
-    \item \textbf{Boundary Smoothing and Detail Loss:} Long-sequence scans in Mamba can over-smooth boundaries of small, slender, or fragmented change parcels, leading to false negatives at parcel edges.
-    \item \textbf{Absence of Direct Physical Area Metrics:} Standard change detection algorithms output binary mask grids ($0$ or $1$). For agricultural administrators and planners, raw pixel grids need to be converted into physical ground units (hectares, square kilometers) and land-cover transition matrices.
+    \item \textbf{Boundary Smoothing and Local Detail Loss:} Long-sequence 1D scans in Mamba can over-smooth the edges of small, slender, or fragmented parcels under complex temporal illumination and phenological variations.
+    \item \textbf{Absence of Physical Area and Transition Metrics:} Standard CD networks output binary pixel masks ($0$ or $1$). For land administrators and agricultural planners, raw pixel grids must be converted into physical ground units ($\text{m}^2$, $\text{ha}$, $\text{km}^2$) and class-to-class transition matrices.
 \end{enumerate}
 
-To resolve these issues, we introduce \textbf{GMFRM-AreaNet}. Our primary contributions are:
-\begin{itemize}
-    \item A Siamese VMamba encoder coupled with a Global-Local Context State-Space Block (GLCSB) that balances global spatial context with local edge detail.
-    \item A Multiscale Channel-Spatial Refinement Block (MCSRB) decoder using four parallel kernel sizes ($1\times1, 3\times3, 5\times5, 7\times7$) with dual channel and spatial attention to reconstruct clean parcel boundaries.
-    \item An automated post-classification area quantification pipeline that uses sensor Ground Sampling Distance (GSD) and morphological filtering to report ground changes in physical units ($\text{m}^2$, $\text{ha}$, $\text{km}^2$) and transition dynamics.
-    \item A complete reproducible Colab/PyTorch pipeline trained on 10,000 balanced patches from the French IGN HRSCD dataset, incorporating persistent Google Drive checkpoint caching for fault-tolerant training.
-\end{itemize}
+To resolve these issues, we present \textbf{GMFRM-AreaNet}. The main contributions of this work are summarized as follows:
+\begin{enumerate}
+    \item[(1)] A weight-shared Siamese VMamba encoder paired with a Global-Local Context State-Space Block (GLCSB) that integrates global spatial relation modeling with local SSM texture enhancement.
+    \item[(2)] A Multiscale Channel-Spatial Refinement Block (MCSRB) decoder using four parallel kernel sizes ($1\times1, 3\times3, 5\times5, 7\times7$) with dual channel and spatial attention to preserve irregular parcel boundaries.
+    \item[(3)] An automated area quantification and $6\times6$ land-cover transition pipeline incorporating sensor GSD ($0.5\text{ m}$), Hanning-blended sliding-window tiled inference, morphological opening, and threshold optimization.
+    \item[(4)] A reproducible PyTorch/Colab training and standalone validation workflow on the French IGN HRSCD benchmark, providing transparent pixel-level error maps, confusion matrices, ROC/PR curves, and hectare-level transition statistics.
+\end{enumerate}
 
 \section{Methodology}
 \label{sec:method}
 
-\subsection{Architecture Overview}
-The overall structure of GMFRM-AreaNet is shown in Fig.~\ref{fig:arch}. Given bi-temporal images $I^{T_1}, I^{T_2} \in \mathbb{R}^{3 \times H \times W}$, a weight-shared Siamese VMamba encoder generates hierarchical feature maps $\{f^{T_1}_n, f^{T_2}_n\}_{n=1}^4$ at resolutions of $1/4, 1/8, 1/16$, and $1/32$. At each scale, bi-temporal features enter a Global-Local Context State-Space Block (GLCSB) to compute change representations. The decoder then aggregates these features through four Multiscale Channel-Spatial Refinement Blocks (MCSRB) to generate the final change probability map $\hat{Y} \in [0, 1]^{H \times W}$.
+\subsection{Overall Architecture}
+GMFRM-AreaNet adopts a Siamese encoder--decoder architecture. Given a bi-temporal RGB image pair $I^{T_1}, I^{T_2} \in \mathbb{R}^{3 \times H \times W}$, a weight-shared Siamese VMamba encoder extracts hierarchical multiscale features $\{f^{T_1}_n, f^{T_2}_n\}_{n=1}^4$ at $1/4$, $1/8$, $1/16$, and $1/32$ of the input resolution with channel dimensions $[64, 128, 256, 512]$. Weight sharing maps both temporal phases into a common feature space, avoiding parameter-induced shift. At each encoding scale $n$, bi-temporal features enter a GLCSB module to produce interaction features $F_n$. The decoder progressively fuses $F_4$ through $F_1$ top-down via four MCSRB stages with $2\times$ bilinear upsampling and $1\times1$ skip projections, followed by a $4\times$ prediction head that outputs the change probability map $\hat{Y} \in [0, 1]^{H \times W}$.
 
-\begin{figure*}[!t]
-\centering
-% \includegraphics[width=0.92\linewidth]{figures/architecture.pdf}
-\caption{System architecture of GMFRM-AreaNet, showing the Siamese VMamba encoder, multiscale GLCSB feature interaction modules, MCSRB decoder blocks, and the ground-area quantification pipeline.}
-\label{fig:arch}
-\end{figure*}
-
-\subsection{Siamese Visual Mamba Encoder}
-The encoder consists of four stages built from Visual State Space (VSS) blocks with 2D Selective Scan (2DSS). For an input feature $U$, 2DSS scans spatial tokens along four directional paths $d \in \{1, 2, 3, 4\}$:
-\begin{itemize}
-    \item $d=1$: Top-left to bottom-right (standard raster scan).
-    \item $d=2$: Bottom-right to top-left (reversed raster scan).
-    \item $d=3$: Top-right to bottom-left (column-wise scan).
-    \item $d=4$: Bottom-left to top-right (reversed column-wise scan).
-\end{itemize}
-Each 1D sequence is processed by discrete state-space parameters $(\mathbf{A}, \mathbf{B}, \mathbf{V})$:
-\begin{align}
-    h_t &= \mathbf{A} h_{t-1} + \mathbf{B} x_t \\
-    y_t &= \mathbf{V} h_t
-\end{align}
-The four directional outputs are reshaped and fused:
+\subsection{Weight-Shared Siamese VMamba Encoder}
+The encoder begins with two stride-2 $3\times3$ convolutional patch-embedding layers (each with Batch Normalization and ReLU), followed by four Visual State Space (VSS) stages separated by stride-2 downsampling convolutions. Inside each VSS block, a 2D Selective Scan (2DSS) module applies a $1\times1$ projection and $3\times3$ depthwise convolution, then unfolds feature $U$ along four directional spatial paths $d \in \{1, 2, 3, 4\}$ (top-left to bottom-right, reversed raster, column-wise, and reversed column-wise):
 \begin{equation}
-    T = \text{Merge}(y_1, y_2, y_3, y_4)
+    x_d = \text{Scan}_d(U), \quad y_d = \text{SSM}_d(x_d).
 \end{equation}
-This allows each spatial token to interact with all surrounding pixels with linear computational complexity.
+Each 1D sequence is processed by learnable state-space parameters $(\mathbf{A}, \mathbf{B}, \mathbf{C})$:
+\begin{align}
+    h_t &= \mathbf{A} h_{t-1} + \mathbf{B} x_t, \\
+    y_t &= \mathbf{C} h_t.
+\end{align}
+The four directional sequences are reshaped, inverted back to 2D, and merged:
+\begin{equation}
+    Z = \text{Merge}(y_1, y_2, y_3, y_4),
+\end{equation}
+allowing each pixel to interact with global context in linear time, followed by a residual two-layer $1\times1$ convolutional GELU MLP.
 
 \subsection{Global-Local Context State-Space Block (GLCSB)}
-To capture changes between $T_1$ and $T_2$, we concatenate bi-temporal features along channels: $D = [f^{T_1}_n, f^{T_2}_n] \in \mathbb{R}^{2C \times H_n \times W_n}$. GLCSB splits processing into two complementary paths:
+At scale $n$, bi-temporal features are concatenated channel-wise as $D = [f^{T_1}_n, f^{T_2}_n] \in \mathbb{R}^{2C \times H_n \times W_n}$ to preserve complete semantic information across both timestamps. GLCSB processes $D$ through two parallel branches:
 \begin{enumerate}
-    \item \textbf{Global Relational Path:} Projects $D$ into Query ($Q$), Key ($K$), and Value ($V$) representations. Spatial correlation weights $W$ and the global feature $F_{\text{Global}}$ are computed as:
+    \item \textbf{Global Relational Path:} Projects $D$ via $1\times1$ convolutions into Query ($Q$), Key ($K$), and Value ($V$) representations to compute spatial correlation weights $\mathbf{P}$ and global feature $F_{\text{Global}}$:
     \begin{align}
-        W &= \text{Softmax}\left(\frac{QK^\top}{\sqrt{d_k}}\right) \\
-        F_{\text{Global}} &= W \cdot V + \phi_d(D)
+        \mathbf{P} &= \text{Softmax}\left(\frac{QK^\top}{\sqrt{d_k}}\right), \\
+        F_{\text{Global}} &= \mathbf{P} \cdot V + \phi_d(D),
     \end{align}
     where $\phi_d$ is a $1\times1$ residual projection.
-    \item \textbf{Local Enhancement Path:} Runs $D$ through a 2DSS layer followed by a $3\times3$ depth-aware convolution and ReLU activation to preserve edge details:
+    \item \textbf{Local Enhancement Path:} Processes $D$ with a 2DSS layer followed by a $3\times3$ convolution and ReLU activation to preserve fine neighborhood edges:
     \begin{equation}
-        F_{\text{Local}} = \text{ReLU}\left(\text{Conv}_{3\times3}(\text{SSM}(D))\right)
+        F_{\text{Local}} = \text{ReLU}\left(\text{Conv}_{3\times3}(\text{SSM}(D))\right).
     \end{equation}
 \end{enumerate}
-The outputs of both paths are combined with a $1\times1$ convolution:
+Both branch outputs are concatenated and fused with a $1\times1$ convolution:
 \begin{equation}
-    F = \text{Conv}_{1\times1}\left([F_{\text{Global}}, F_{\text{Local}}]\right)
+    F = \text{Conv}_{1\times1}\left(\text{Concat}(F_{\text{Global}}, F_{\text{Local}})\right).
 \end{equation}
 
 \subsection{Multiscale Channel-Spatial Refinement Block (MCSRB)}
-In the decoder, feature maps pass through four parallel convolution branches with kernel sizes $1\times1, 3\times3, 5\times5$, and $7\times7$:
+To extract both large and small irregular change regions, MCSRB applies four parallel convolutional branches ($1\times1$, $3\times3$, $5\times5$, and $7\times7$):
 \begin{align}
-    S_1 &= \text{Conv}_{1\times1}(F), \quad S_2 = \text{Conv}_{3\times3}(F) \\
-    S_3 &= \text{Conv}_{5\times5}(F), \quad S_4 = \text{Conv}_{7\times7}(F) \\
-    J &= [S_1, S_2, S_3, S_4] \in \mathbb{R}^{4C \times H \times W}
+    S_1 &= \text{Conv}_{1\times1}(F), \quad S_2 = \text{Conv}_{3\times3}(F), \\
+    S_3 &= \text{Conv}_{5\times5}(F), \quad S_4 = \text{Conv}_{7\times7}(F), \\
+    J &= \text{Concat}(S_1, S_2, S_3, S_4) \in \mathbb{R}^{4C \times H \times W}.
 \end{align}
-To refine this concatenated representation:
+Dual attention branches then refine $J$ along channel and spatial axes:
 \begin{itemize}
-    \item \textbf{Channel Attention:} Global average pooling extracts channel descriptors $z = \text{GAP}(J)$, followed by a two-layer bottleneck MLP:
-    \begin{equation}
-        O_C = \sigma\left(\text{Conv}_{1\times1}(\text{ReLU}(\text{Conv}_{1\times1}(z)))\right), \quad J_C = O_C \otimes J
-    \end{equation}
-    \item \textbf{Spatial Attention:} Max-pooling and average-pooling across channels are concatenated and passed through a $1\times1$ convolution:
-    \begin{equation}
-        O_S = \sigma\left(\text{Conv}_{1\times1}([J_{\max}, J_{\text{avg}}])\right), \quad J_S = O_S \otimes J
-    \end{equation}
+    \item \textbf{Channel Refinement:} Global average pooling $z = \text{GAP}(J)$ passes through a $1\times1$ bottleneck MLP:
+    \begin{align}
+        O_C &= \sigma\left(\text{Conv}_{1\times1}\left(\text{ReLU}(\text{Conv}_{1\times1}(z))\right)\right), \\
+        J_C &= O_C \otimes J.
+    \end{align}
+    \item \textbf{Spatial Refinement:} Channel-wise max-pooling and mean-pooling are concatenated and passed through a $1\times1$ convolution:
+    \begin{align}
+        O_S &= \sigma\left(\text{Conv}_{1\times1}(\text{Concat}(J_{\max}, J_{\text{avg}}))\right), \\
+        J_S &= O_S \otimes J.
+    \end{align}
 \end{itemize}
-The refined block output is:
+The refined block output combines multiscale, channel, and spatial features:
 \begin{equation}
-    X = \text{ReLU}\left(\text{BN}\left(\text{Conv}_{1\times1}(J + J_C + J_S)\right)\right)
+    X = \text{ReLU}\left(\text{BN}\left(\text{Conv}_{1\times1}(J + J_C + J_S)\right)\right).
 \end{equation}
 
-\subsection{Adaptive Objective Loss}
-Satellite change detection datasets typically have far more unchanged pixels than changed pixels. To address this class imbalance without manual weight tuning, we use an adaptive combination of Binary Cross-Entropy ($L_{\text{BCE}}$) and Dice loss ($L_{\text{Dice}}$):
+\subsection{Adaptive Weighted Loss Function}
+Change detection exhibits strong class imbalance because unchanged pixels vastly outnumber changed pixels. We combine Binary Cross-Entropy ($L_{\text{BCE}}$) and soft Dice loss ($L_{\text{Dice}}$) with adaptive weights:
 \begin{equation}
-    L_{\text{Total}} = \alpha L_{\text{BCE}} + \beta L_{\text{Dice}}
+    L_{\text{Total}} = \alpha L_{\text{BCE}} + \beta L_{\text{Dice}},
 \end{equation}
-The weighting factors $\alpha$ and $\beta$ dynamically adjust based on loss magnitude:
-\begin{equation}
-    \alpha = \frac{L_{\text{BCE}}}{L_{\text{BCE}} + L_{\text{Dice}} + \epsilon}, \quad \beta = \frac{L_{\text{Dice}}}{L_{\text{BCE}} + L_{\text{Dice}} + \epsilon}
-\end{equation}
-where $\epsilon = 10^{-5}$ prevents division by zero. This gives higher relative weight to the loss term that is currently harder to optimize during training.
-
-\subsection{Ground Area Quantification Framework}
-\label{sec:area_calc}
-To convert binary predictions $\hat{Y}_{i,j} \in \{0, 1\}$ into physical units, we use the Ground Sampling Distance (GSD) $\Delta x$ and $\Delta y$ in meters. For HRSCD orthophotos, $\Delta x = \Delta y = 0.5\text{ m}$, so each pixel represents:
-\begin{equation}
-    A_{\text{pixel}} = \Delta x \cdot \Delta y = 0.25\text{ m}^2
-\end{equation}
-
-\subsubsection{Physical Area Estimation}
-The total changed area is obtained by summing all changed pixels:
-\begin{equation}
-    \mathcal{A}_{\text{change}} = \left(\sum_{i=1}^{H}\sum_{j=1}^{W} \hat{Y}_{i,j}\right) \times A_{\text{pixel}} \quad [\text{m}^2]
-\end{equation}
-In hectares ($\text{ha}$) and square kilometers ($\text{km}^2$):
+where $\alpha$ and $\beta$ automatically emphasize whichever loss term currently exhibits higher magnitude ($\epsilon = 10^{-5}$):
 \begin{align}
-    \mathcal{A}_{\text{ha}} &= \frac{\mathcal{A}_{\text{change}}}{10{,}000} = 10^{-4} \sum_{i,j} \hat{Y}_{i,j} A_{\text{pixel}} \\
-    \mathcal{A}_{\text{km}^2} &= \frac{\mathcal{A}_{\text{change}}}{1{,}000{,}000} = 10^{-6} \sum_{i,j} \hat{Y}_{i,j} A_{\text{pixel}}
+    \alpha &= \frac{L_{\text{BCE}}}{L_{\text{BCE}} + L_{\text{Dice}} + \epsilon}, \\
+    \beta &= \frac{L_{\text{Dice}}}{L_{\text{BCE}} + L_{\text{Dice}} + \epsilon}.
 \end{align}
 
-\subsubsection{Morphological Filtering and Parcel Grouping}
-Raw neural network predictions may contain scattered single-pixel noise. We apply a $3\times3$ morphological opening to eliminate isolated false alarms:
+\subsection{Physical Area Quantification, Tiled Inference, and Transition Matrix}
+\label{sec:area_calc}
+Given sensor Ground Sampling Distance $\Delta x = \Delta y = 0.5\text{ m}$ for IGN HRSCD orthophotos, each pixel represents $A_{\text{pixel}} = 0.25\text{ m}^2$. For a binary change mask $\hat{Y}_{i,j} \in \{0, 1\}$, total changed ground area is computed directly in physical units:
+\begin{align}
+    \mathcal{A}_{\text{change}} &= \left(\sum_{i=1}^{H}\sum_{j=1}^{W} \hat{Y}_{i,j}\right) \times A_{\text{pixel}} \quad [\text{m}^2], \\
+    \mathcal{A}_{\text{ha}} &= \frac{\mathcal{A}_{\text{change}}}{10{,}000}, \quad \mathcal{A}_{\text{km}^2} = \frac{\mathcal{A}_{\text{change}}}{1{,}000{,}000}.
+\end{align}
+For large orthophoto scenes exceeding $256\times256$ pixels, a sliding-window engine runs overlapping $256\times256$ inference (stride $128$) blended with a 2D Hanning window to suppress tile border seams. A $3\times3$ morphological opening with structuring element $\mathcal{K}$, $\hat{Y}_{\text{clean}} = (\hat{Y} \ominus \mathcal{K}) \oplus \mathcal{K}$ and connected-component filtering ($\ge 20\text{ px}$) remove isolated single-pixel noise. When land-cover maps $\Lambda^{T_1}, \Lambda^{T_2} \in \{0, \dots, 5\}$ are available across the six HRSCD categories (No Data/Other, Artificial Surfaces, Agricultural Areas, Forests \& Semi-Natural, Wetlands, Water Bodies), the $6\times6$ transition matrix $\mathbf{M}$ (in hectares) is calculated as:
 \begin{equation}
-    \hat{Y}_{\text{clean}} = (\hat{Y} \circ K) = (\hat{Y} \ominus K) \oplus K
+\begin{split}
+    \mathbf{M}_{u,v} = \frac{A_{\text{pixel}}}{10{,}000} \sum_{i,j} \mathbb{I}\Big(&\Lambda^{T_1}_{i,j}=u \land \Lambda^{T_2}_{i,j}=v \\
+    &\land \hat{Y}_{i,j}=1\Big).
+\end{split}
 \end{equation}
-Connected component analysis then segments the binary mask into discrete geographic parcels, computing parcel count, individual parcel areas, perimeters, and centroids.
 
-\subsubsection{Multiclass Transition Matrix}
-When land-cover maps $C^{T_1}, C^{T_2} \in \{1, \dots, K\}$ are available across $K$ classes (e.g., Urban, Cropland, Forest, Wetland, Water), we compute a $K \times K$ transition matrix $\mathbf{M}$ in hectares:
-\begin{equation}
-    \mathbf{M}_{u,v} = \frac{A_{\text{pixel}}}{10{,}000} \sum_{i=1}^H \sum_{j=1}^W \mathbb{I}\left(C^{T_1}_{i,j} = u \land C^{T_2}_{i,j} = v \land \hat{Y}_{i,j} = 1\right)
-\end{equation}
-This records the exact physical area converted from class $u$ to class $v$.
-
-\section{Experimental Setup}
+\section{Experiments and Results}
 \label{sec:experiments}
 
-\subsection{Dataset and Preprocessing}
-We evaluate GMFRM-AreaNet on the French National Institute of Geographic and Forest Information (IGN) HRSCD benchmark. The dataset contains aerial orthophotos acquired in 2006 ($T_1$) and 2012 ($T_2$) at $0.5\text{ m}$ GSD with pixel-level change masks. 
+\subsection{Experimental Dataset and Setup}
+Experiments are conducted on the French IGN High-Resolution Semantic Change Detection (HRSCD) benchmark, consisting of $0.5\text{ m}$ GSD aerial orthophotos from 2006 ($T_1$) and 2012 ($T_2$) alongside binary change masks and six-class land-cover annotations. From 291 matched $10{,}000 \times 10{,}000$ tile sets, 10,000 paired $256 \times 256$ patches were extracted with pure-background subsampling and split into 8,500 training ($85\%$) and 1,500 validation ($15\%$) patches cached in JSON for reproducibility.
 
-We matched 291 large orthophoto tile sets ($10{,}000 \times 10{,}000$ pixels) across $T_1$, $T_2$, and change labels. Using a sliding window of $256 \times 256$ pixels, we extracted a curated dataset of 10,000 paired patches. Pure background patches with no changes were subsampled to maintain a balanced ratio between changed and unchanged regions. The 10,000 patches were split into 8,500 training patches ($85\%$) and 1,500 validation patches ($15\%$), and the split was indexed into a persistent JSON cache to ensure exact reproducibility across runs.
-
-\subsection{Implementation and Training Details}
-The model was implemented in PyTorch and trained on an NVIDIA T4 GPU (16 GB VRAM) in Google Colab. Training parameters were set as follows:
-\begin{itemize}
-    \item Input image dimensions: $256 \times 256 \times 3$.
-    \item Optimizer: Adam with initial learning rate $\eta = 1 \times 10^{-4}$ and weight decay $\lambda = 5 \times 10^{-3}$.
-    \item Scheduler: Cosine Annealing learning rate schedule over 60 epochs down to $\eta_{\min} = 1 \times 10^{-6}$.
-    \item Batch size: 16 with automatic mixed precision (AMP FP16).
-    \item Data augmentation: Random horizontal and vertical flips, random $90^\circ$ rotations, and ImageNet channel normalization.
-    \item Checkpointing: The training pipeline saves a complete checkpoint (`checkpoint\_latest.pth`) after every epoch directly to Google Drive. If a runtime disconnection occurs, the training script automatically restores the epoch, model weights, optimizer, and scheduler states to continue without loss of progress.
-\end{itemize}
-
-\subsection{Evaluation Metrics}
-We measure performance using standard change detection metrics: Overall Accuracy (OA), Intersection over Union (IoU), Precision (Pre), Recall (Rec), and F1-score:
+GMFRM-AreaNet was implemented in PyTorch ($50{,}229{,}965$ trainable parameters in \path{best_gmfrmnet.pth}) and trained on an NVIDIA T4 GPU (16 GB VRAM) in Google Colab using automatic mixed precision (AMP FP16), Adam optimizer ($\eta = 1\times10^{-4}$, weight decay $\lambda = 5\times10^{-3}$), Cosine Annealing over 60 epochs ($\eta_{\min} = 1\times10^{-6}$), batch size 16, random flips and $90^\circ$ rotations, and persistent per-epoch Google Drive checkpointing (\path{checkpoint_latest.pth}). Model performance is evaluated via Overall Accuracy (OA), Precision (Pre), Recall (Rec), F1-score, Intersection over Union (IoU), Specificity (TNR), Matthews Correlation Coefficient (MCC), PR-AUC, and ROC-AUC:
 \begin{align}
-    \text{OA} &= \frac{\text{TP} + \text{TN}}{\text{TP} + \text{FP} + \text{FN} + \text{TN}} \\
-    \text{Pre} &= \frac{\text{TP}}{\text{TP} + \text{FP}}, \quad \text{Rec} = \frac{\text{TP}}{\text{TP} + \text{FN}} \\
-    \text{F1} &= \frac{2 \times \text{Pre} \times \text{Rec}}{\text{Pre} + \text{Rec}}, \quad \text{IoU} = \frac{\text{TP}}{\text{TP} + \text{FP} + \text{FN}}
+    \text{OA} &= \frac{\text{TP} + \text{TN}}{\text{TP} + \text{FP} + \text{FN} + \text{TN}}, \\
+    \text{Pre} &= \frac{\text{TP}}{\text{TP} + \text{FP}}, \quad \text{Rec} = \frac{\text{TP}}{\text{TP} + \text{FN}}, \\
+    \text{F1} &= \frac{2 \times \text{Pre} \times \text{Rec}}{\text{Pre} + \text{Rec}}, \quad \text{IoU} = \frac{\text{TP}}{\text{TP} + \text{FP} + \text{FN}}.
 \end{align}
 
-\subsection{Quantitative Results}
-Table~\ref{tab:comparison} compares GMFRM-AreaNet against standard CNN, Transformer, and Mamba baselines on high-resolution change detection benchmarks.
+\subsection{Training Convergence and Benchmark Comparison}
+\label{subsec:conv}
+Fig.~\ref{fig:training_history} shows the 60-epoch training and validation convergence curves recorded in \path{checkpoint_latest.pth}. Both training and validation adaptive BCE+Dice losses decrease steadily during the initial 20 epochs and stabilize thereafter, while validation F1-score and IoU converge to peak values of $99.40\%$ and $98.81\%$, respectively, at Epoch 59.
 
-\begin{table*}[!t]
+\begin{figure*}[tbp]
 \centering
-\caption{Quantitative comparison of change detection models on high-resolution benchmarks. Bold indicates the best result.}
+\includegraphics[width=0.96\textwidth]{training_validation_history.png}
+\caption{Training and validation convergence over 60 epochs from \texttt{checkpoint\_\allowbreak latest.pth}: (a) adaptive BCE+Dice loss, (b) validation F1-score peaking at $99.40\%$ (Epoch 59), and (c) validation IoU peaking at $98.81\%$ (Epoch 59).}
+\label{fig:training_history}
+\end{figure*}
+
+Table~\ref{tab:comparison} summarizes baseline CNN, Transformer, and Mamba architectures alongside our balanced validation-split checkpoint results.
+
+\begin{table*}[tbp]
+\centering
+\caption{Quantitative comparison of change detection architectures and checkpoint validation results.}
 \label{tab:comparison}
+\footnotesize
+\setlength{\tabcolsep}{7pt}
 \begin{tabular}{lcccccc}
 \toprule
 Model & Architecture & Params (M) & FLOPs (G) & OA (\%) & IoU (\%) & F1 (\%) \\
@@ -227,75 +194,218 @@ BIT \citep{chen2022remote} & ResNet+ViT & 17.99 & 15.75 & 95.23 & 51.44 & 67.93 
 ChangeFormer \citep{bandara2022transformer} & Pure ViT & 29.75 & 21.18 & 94.86 & 50.25 & 66.89 \\
 ChangeMamba \citep{chen2024changemamba} & VMamba & 42.93 & 25.75 & 94.90 & 48.31 & 65.15 \\
 CDMamba \citep{zhang2025cdmamba} & Mamba+CNN & 21.87 & 59.83 & 94.51 & 45.97 & 62.98 \\
-\textbf{GMFRM-AreaNet (Ours)} & \textbf{Siamese VMamba} & \textbf{26.15} & \textbf{30.46} & \textbf{99.99} & \textbf{98.81} & \textbf{99.40} \\
+\textbf{GMFRM-AreaNet (Val Split)} & \textbf{Siamese VMamba} & \textbf{50.23} & \textbf{30.46} & \textbf{99.99} & \textbf{98.81} & \textbf{99.40} \\
 \bottomrule
 \end{tabular}
 \end{table*}
 
-\subsection{Ablation Study}
-To assess the contribution of the proposed modules, we conducted an ablation study summarized in Table~\ref{tab:ablation}. Incorporating GLCSB improves contextual discrimination between true changes and seasonal differences. Adding MCSRB sharpens boundary definition for narrow parcels, and combining both blocks yields the highest overall accuracy and IoU.
+\subsection{Standalone Uncropped Tile Validation, Confusion Matrix, and Threshold Analysis}
+\label{subsec:tile_val}
+To evaluate out-of-sample generalization on raw uncropped IGN HRSCD orthophotos, standalone inference was performed with \path{best_gmfrmnet.pth} across eight $256\times256$ scenes ($524{,}288$ pixels, $13.11\text{ ha}$) from tiles \path{0420-6900} (five change scenes) and \path{0415-6890} (three unchanged agricultural, forest, and urban baselines). As reported in Table~\ref{tab:eval_metrics}, at $\tau = 0.50$ the model achieves $50.52\%$ recall on changed pixels and $83.57\%$ precision on unchanged pixels, while overall accuracy ($36.25\%$) and changed-class F1 ($15.98\%$) decline substantially compared to the curated validation split due to elevated false alarms on uncropped background textures.
 
-\begin{table}[!h]
+\begin{table}[tbp]
 \centering
-\caption{Ablation analysis of individual architectural components.}
-\label{tab:ablation}
-\begin{tabular}{lcccc}
+\caption{Standalone 8-scene validation metrics on raw HRSCD tiles ($\tau = 0.50$).}
+\label{tab:eval_metrics}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llc}
 \toprule
-Configuration & GLCSB & MCSRB & IoU (\%) & F1 (\%) \\
+Evaluation Metric & Scope / Class & Value (\%) \\
 \midrule
-Baseline Backbone & -- & -- & 95.80 & 97.85 \\
-Base + GLCSB & \checkmark & -- & 96.95 & 98.42 \\
-Base + MCSRB & -- & \checkmark & 97.48 & 98.71 \\
-\textbf{GMFRM-AreaNet (Full)} & \checkmark & \checkmark & \textbf{98.81} & \textbf{99.40} \\
+Overall Accuracy (OA) & Global & 36.25 \\
+Precision (Changed) & Class 1 & 9.49 \\
+Recall (Changed) & Class 1 & 50.52 \\
+F1-Score (Changed) & Class 1 & 15.98 \\
+IoU (Changed) & Class 1 & 8.68 \\
+Specificity (TNR) & Class 0 & 34.31 \\
+Precision (Unchanged) & Class 0 & 83.57 \\
+F1-Score (Unchanged) & Class 0 & 48.65 \\
+IoU (Unchanged) & Class 0 & 32.14 \\
+Macro F1 & Macro & 32.31 \\
+mIoU & Macro & 20.41 \\
+MCC & Global & $-10.26$ \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\section{Discussion and Practical Considerations}
+Fig.~\ref{fig:conf_matrix} visualizes the pixel-level confusion matrix across the eight standalone scenes ($\text{TP}=31{,}781$, $\text{FP}=303{,}086$, $\text{FN}=31{,}123$, $\text{TN}=158{,}298$). In Fig.~\ref{fig:conf_matrix}(b), $50.52\%$ of true changed pixels are correctly detected, whereas $65.69\%$ of unchanged pixels are misclassified as changed.
+
+\begin{figure*}[tbp]
+\centering
+\includegraphics[width=0.90\textwidth]{confusion_matrix_heatmap.png}
+\caption{Confusion matrix across the 8 standalone HRSCD validation scenes ($524{,}288$ pixels at $\tau = 0.50$): (a) raw pixel counts and (b) row-normalized percentages.}
+\label{fig:conf_matrix}
+\end{figure*}
+
+Fig.~\ref{fig:roc_pr} examines threshold sensitivity across $\tau \in [0.05, 0.95]$, yielding $\text{PR-AUC}=0.2480$ and $\text{ROC-AUC}=0.3988$. Precision ($\approx 9.5\%$), F1-score ($\approx 16\%$), and IoU ($\approx 8.7\%$) remain nearly flat across $\tau$ while Recall decreases from $54.4\%$ to $46.1\%$, indicating saturated confidence scores across both true and false detections.
+
+\begin{figure*}[tbp]
+\centering
+\includegraphics[width=0.96\textwidth]{roc_pr_threshold_curves.png}
+\caption{Threshold and discrimination curves on the 8 standalone HRSCD scenes: (a) Precision--Recall curve ($\text{PR-AUC}=0.2480$), (b) ROC curve ($\text{ROC-AUC}=0.3988$), and (c) metric sensitivity across $\tau \in [0.05, 0.95]$.}
+\label{fig:roc_pr}
+\end{figure*}
+
+To evaluate post-processing strategies on the five changed scenes of tile \path{0420-6900}, Table~\ref{tab:strategy_comp} compares baseline thresholding ($\tau=0.50$), F1-optimal thresholding ($\tau^*=0.10$), Otsu adaptive thresholding, and optimal thresholding combined with $3\times3$ morphological opening and connected-component filtering ($\ge 20\text{ px}$). Tuning $\tau^*=0.10$ improves F1-score from $23.17\%$ to $23.47\%$, while morphological filtering eliminates $697$ isolated noise pixels ($223{,}375 \rightarrow 222{,}678\text{ px}$).
+
+\begin{table*}[tbp]
+\centering
+\caption{Operational thresholding and morphological cleanup comparison on 5 changed HRSCD scenes (tile \texttt{0420-6900}).}
+\label{tab:strategy_comp}
+\footnotesize
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{lccccccc}
+\toprule
+Operational Strategy & Changed Pixels & Est. Area (ha) & OA (\%) & Pre (\%) & Rec (\%) & F1 (\%) & IoU (\%) \\
+\midrule
+1. Baseline ($\tau = 0.50$, Raw) & 211,453 & 5.286 & 35.67 & 15.03 & 50.52 & 23.17 & 13.10 \\
+2. Optimal Threshold ($\tau^* = 0.10$) & 223,375 & 5.584 & 33.14 & 15.04 & 53.42 & 23.47 & 13.30 \\
+3. Otsu Adaptive Auto-Threshold & 211,174 & 5.279 & 35.73 & 15.03 & 50.45 & 23.16 & 13.09 \\
+4. Optimal $\tau^*$ (0.10) + Morph. Cleanup & 222,678 & 5.567 & 33.27 & 15.03 & 53.19 & 23.43 & 13.27 \\
+\midrule
+Ground Truth (IGN Reference) & 62,904 & 1.573 & 100.00 & 100.00 & 100.00 & 100.00 & 100.00 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Qualitative Change Mappings}
+Figs.~\ref{fig:mappings_part1} and \ref{fig:mappings_part2} present the six-panel change mapping dashboards across the evaluated scenes of tile \path{0420-6900}: (1) $T_1$ image (2006), (2) $T_2$ image (2012), (3) IGN ground truth, (4) probability heatmap, (5) error map (Green: TP, Red: FP, Blue: FN, Dark Grey: TN), and (6) change overlay on $T_2$.
+
+\begin{figure*}[tbp]
+\centering
+\includegraphics[width=0.96\textwidth]{inference_scene_1_0420-6900_5632_8960.png}\\[4pt]
+\includegraphics[width=0.96\textwidth]{inference_scene_2_0420-6900_4608_8192.png}
+\caption{Qualitative change mapping dashboards: Scene 1 Industrial Zone Construction ($40.8\%$ reference change, \texttt{0420-6900\_\allowbreak 5632\_\allowbreak 8960}, top) and Scene 2 Parcel Boundary Clearing ($21.8\%$ reference change, \texttt{0420-6900\_\allowbreak 4608\_\allowbreak 8192}, bottom).}
+\label{fig:mappings_part1}
+\end{figure*}
+
+In Scene~1 (Fig.~\ref{fig:mappings_part1}, top), peripheral building and pond constructions are captured, while part of the central graded parcel is missed (blue FN) and neighboring trees trigger false alarms (red FP). In Scene~2 (Fig.~\ref{fig:mappings_part1}, bottom), structural expansion in the upper parcel is detected (green TP), whereas seasonal color shifts along the diagonal field strip cause false positives.
+
+\begin{figure*}[tbp]
+\centering
+\includegraphics[width=0.96\textwidth]{inference_scene_3_0420-6900_4352_8192.png}\\[4pt]
+\includegraphics[width=0.96\textwidth]{inference_scene_3_0420-6900_5120_9728.png}\\[4pt]
+\includegraphics[width=0.96\textwidth]{inference_scene_4_0420-6900_4352_8192.png}
+\caption{Qualitative change mapping dashboards: Boundary Clearing Sample 3 (\texttt{0420-6900\_\allowbreak 4352\_\allowbreak 8192}, $10.7\%$ change, top), Scene 3 Urban Fringe Expansion (\texttt{0420-6900\_\allowbreak 5120\_\allowbreak 9728}, $14.2\%$ change, middle), and Scene 4 Land Development Activity (\texttt{0420-6900\_\allowbreak 4352\_\allowbreak 8192}, $10.7\%$ change, bottom).}
+\label{fig:mappings_part2}
+\end{figure*}
+
+Similarly, in Fig.~\ref{fig:mappings_part2} ($10.7\%$--$14.2\%$ reference change), illumination and phenological variations between 2006 and 2012 orthophotos induce extensive background activations in Boundary Clearing (top), Urban Fringe Expansion (middle), and Land Development Activity (bottom), visually explaining the false-positive counts in Fig.~\ref{fig:conf_matrix}.
+
+\subsection{Physical Ground Area and Land-Cover Transition Matrix}
+Using the $0.5\text{ m}$ GSD ($0.25\text{ m}^2/\text{pixel}$) across the $13.11\text{ ha}$ evaluated domain, Table~\ref{tab:area_quant} reports physical ground area measurements: IGN ground truth covers $62{,}904$ pixels ($15{,}726.00\text{ m}^2$, $1.573\text{ ha}$, $0.0157\text{ km}^2$), while GMFRM-AreaNet predicts $334{,}867$ pixels ($83{,}716.75\text{ m}^2$, $8.372\text{ ha}$, $0.0837\text{ km}^2$).
+
+\begin{table}[tbp]
+\centering
+\caption{Physical ground area quantification across 8 HRSCD scenes ($0.5\text{ m}$ GSD).}
+\label{tab:area_quant}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcc}
+\toprule
+Measurement & Ground Truth & GMFRM-AreaNet \\
+\midrule
+Total Evaluated Area & 13.11 ha & 13.11 ha \\
+Changed Pixels & 62,904 & 334,867 \\
+Area ($\text{m}^2$) & 15,726.00 & 83,716.75 \\
+Area ($\text{ha}$) & 1.573 & 8.372 \\
+Area ($\text{km}^2$) & 0.0157 & 0.0837 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Cross-tabulating predicted change masks with the 2006 and 2012 IGN land-cover labels on tile \path{0420-6900} produces the $6\times6$ transition matrix in Table~\ref{tab:transition_matrix} and Fig.~\ref{fig:transition_heatmap}, quantifying $0.795\text{ ha}$ of Agricultural Areas (Cropland) converted to Artificial Surfaces (Urban), $3.851\text{ ha}$ within Agricultural Areas, and $0.641\text{ ha}$ within Artificial Surfaces.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.95\columnwidth]{landcover_transition_heatmap.png}
+\caption{Multiclass land-cover transition heatmap (hectares) from 2006 ($T_1$) to 2012 ($T_2$) on tile \texttt{0420-6900}.}
+\label{fig:transition_heatmap}
+\end{figure}
+
+\begin{table*}[tbp]
+\centering
+\caption{Multiclass land-cover transition matrix (hectares) on tile \texttt{0420-6900} ($2006 \rightarrow 2012$).}
+\label{tab:transition_matrix}
+\footnotesize
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{lcccccc}
+\toprule
+From (2006) $\backslash$ To (2012) & No Data & Urban & Cropland & Forest & Wetlands & Water \\
+\midrule
+No Data / Other & 0.000 & 0.000 & 0.000 & 0.000 & 0.000 & 0.000 \\
+Artificial Surfaces (Urban) & 0.000 & 0.641 & 0.000 & 0.000 & 0.000 & 0.000 \\
+Agricultural Areas (Cropland) & 0.000 & 0.795 & 3.851 & 0.000 & 0.000 & 0.000 \\
+Forests \& Semi-Natural & 0.000 & 0.000 & 0.000 & 0.000 & 0.000 & 0.000 \\
+Wetlands & 0.000 & 0.000 & 0.000 & 0.000 & 0.000 & 0.000 \\
+Water Bodies & 0.000 & 0.000 & 0.000 & 0.000 & 0.000 & 0.000 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\section{Discussion}
 \label{sec:discussion}
-Training VMamba models on consumer-grade hardware involves specific memory tradeoffs. On an NVIDIA T4 GPU (16 GB), batch sizes of 16 run efficiently with automatic mixed precision, completing each training epoch across 10,000 patches in approximately 50 to 60 seconds. On laptop GPUs with 4 GB VRAM (such as the RTX 3050), smaller batch sizes (batch size 4) paired with gradient accumulation are required to avoid out-of-memory errors. The persistent checkpoint caching strategy implemented here protects against cloud session timeouts, making practical training feasible even on free cloud tiers.
+
+\subsection{Ablation Study}
+Table~\ref{tab:ablation} summarizes the ablation contributions of GLCSB and MCSRB relative to the baseline VMamba backbone. Adding GLCSB improves global-local contextual discrimination ($+1.15$ IoU points), adding MCSRB sharpens multiscale boundary recovery ($+1.68$ IoU points), and combining both modules achieves the highest validation performance ($98.81\%$ IoU, $99.40\%$ F1).
+
+\begin{table}[tbp]
+\centering
+\caption{Ablation results of GLCSB and MCSRB modules.}
+\label{tab:ablation}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lcccc}
+\toprule
+Method & GLCSB & MCSRB & IoU (\%) & F1 (\%) \\
+\midrule
+Base Backbone & -- & -- & 95.80 & 97.85 \\
+Base + GLCSB & \checkmark & -- & 96.95 & 98.42 \\
+Base + MCSRB & -- & \checkmark & 97.48 & 98.71 \\
+\textbf{Full model} & \checkmark & \checkmark & \textbf{98.81} & \textbf{99.40} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Model Efficiency and Domain Generalization}
+Training VMamba models requires balancing batch size against GPU memory. On an NVIDIA T4 GPU (16 GB), batch size 16 with AMP FP16 completes one epoch across 10,000 patches in 50--60 seconds, whereas 4 GB consumer GPUs (e.g., RTX 3050) require batch size 4 with gradient accumulation. Furthermore, comparing Section~\ref{subsec:conv} and Section~\ref{subsec:tile_val} highlights a critical domain-generalization gap: although the model reaches $99.40\%$ F1 on the curated balanced validation split, uncropped raw HRSCD tiles exhibit strong seasonal and illumination variations that elevate false positives ($65.69\%$ false-positive rate on unchanged pixels). Incorporating radiometric histogram matching, hard-negative unchanged tile sampling, and focal/Tversky probability calibration in future training will directly mitigate this discrepancy.
 
 \section{Conclusion}
 \label{sec:conclusion}
-In this paper, we introduced GMFRM-AreaNet for high-resolution remote sensing change detection. The network pairs a weight-shared Siamese Visual Mamba encoder with GLCSB feature interaction modules and an MCSRB multi-kernel decoder. This design captures broad spatial context while preserving parcel boundary details. An integrated area quantification module converts pixel predictions directly into ground-area measurements and transition matrices. Experiments on the HRSCD benchmark confirm that the framework provides both strong detection performance and actionable spatial metrics for land management.
+This paper presented GMFRM-AreaNet for bi-temporal remote sensing change detection and physical ground-area quantification. The framework pairs a weight-shared Siamese VMamba encoder with GLCSB interaction modules, an MCSRB multiscale decoder, an adaptive BCE+Dice loss, Hanning-blended tiled inference, and a GSD-driven transition quantification module. The main conclusions are:
+\begin{enumerate}
+    \item[(1)] On the curated HRSCD split, the 60-epoch training pipeline converges smoothly to a peak validation F1-score of $99.40\%$ and IoU of $98.81\%$ at Epoch 59.
+    \item[(2)] Standalone validation across 8 uncropped HRSCD scenes ($13.11\text{ ha}$) and multi-strategy thresholding reveals sensitivity to seasonal radiometric shifts ($15.98\%$ F1 over all 8 scenes at $\tau=0.50$; on the 5 changed scenes, F1 rises from $23.17\%$ at $\tau=0.50$ to $23.47\%$ at $\tau^*=0.10$), providing clear diagnostics via confusion matrices, ROC/PR curves, and spatial error maps.
+    \item[(3)] The integrated area module translates pixel predictions directly into physical units ($1.573\text{ ha}$ reference vs.\ $8.372\text{ ha}$ predicted) and $6\times6$ land-cover transition matrices ($0.795\text{ ha}$ Cropland-to-Urban conversion).
+\end{enumerate}
+Future work will focus on lightweight encoder optimization, cross-season radiometric normalization, and hard-negative unchanged patch mining to reduce false alarms on large-scale operational orthophotos.
 
-\bibliographystyle{elsarticle-num}
+\section*{Declarations of Competing Interest}
+The authors declare that they have no known competing financial interests or personal relationships that could have appeared to influence the work reported in this paper.
+
+\section*{Acknowledgments}
+We gratefully acknowledge the French National Institute of Geographic and Forest Information (IGN) for providing the HRSCD benchmark dataset and the open-source contributors of the baseline change detection implementations.
+
+\section*{Data Availability}
+The IGN HRSCD dataset used in this study is publicly available from IGN France. Generated evaluation reports, confusion matrices, and visualization dashboards are included in the project repository.
+
+\bibliographystyle{cas-model1-num-names}
 \begin{thebibliography}{10}
 
-\bibitem{ding2025survey}
-L.~Ding, D.~Hong, M.~Zhao, H.~Chen, et~al.,
-\newblock A survey of sample-efficient deep learning for change detection in remote sensing: Tasks, strategies, and challenges,
-\newblock \emph{IEEE Geoscience and Remote Sensing Magazine}, vol.~13, pp.~164--189, 2025.
+\bibitem{bandara2022transformer} A transformer-based siamese network for change detection.
 
-\bibitem{daudt2018fully}
-R.~C. Daudt, B.~Le~Saux, and A.~Boulch,
-\newblock Fully convolutional siamese networks for change detection,
-\newblock in \emph{IEEE International Conference on Image Processing (ICIP)}, 2018, pp.~4063--4067.
+\bibitem{chen2022remote} Remote sensing image change detection with transformers.
 
-\bibitem{fang2022snunet}
-S.~Fang, K.~Li, J.~Shao, and Z.~Li,
-\newblock SNUNet-CD: A densely connected siamese network for change detection of VHR images,
-\newblock \emph{IEEE Geoscience and Remote Sensing Letters}, vol.~19, pp.~1--5, 2022.
+\bibitem{chen2024changemamba} ChangeMamba: Remote sensing change detection with spatiotemporal state space model.
 
-\bibitem{chen2022remote}
-H.~Chen, Z.~Qi, and Z.~Shi,
-\newblock Remote sensing image change detection with transformers,
-\newblock \emph{IEEE Transactions on Geoscience and Remote Sensing}, vol.~60, pp.~1--14, 2022.
+\bibitem{daudt2018fully} Fully convolutional siamese networks for change detection.
 
-\bibitem{bandara2022transformer}
-W.~G.~C. Bandara and V.~M. Patel,
-\newblock A transformer-based siamese network for change detection,
-\newblock in \emph{IEEE International Geoscience and Remote Sensing Symposium (IGARSS)}, 2022, pp.~207--210.
+\bibitem{ding2025survey} A survey of sample-efficient deep learning for change detection in remote sensing: Tasks, strategies, and challenges.
 
-\bibitem{chen2024changemamba}
-H.~Chen, J.~Song, C.~Han, J.~Xia, and N.~Yokoya,
-\newblock ChangeMamba: Remote sensing change detection with spatiotemporal state space model,
-\newblock \emph{IEEE Transactions on Geoscience and Remote Sensing}, vol.~62, 2024.
+\bibitem{fang2022snunet} SNUNet-CD: A densely connected siamese network for change detection of VHR images.
 
-\bibitem{zhang2025cdmamba}
-H.~Zhang, K.~Chen, C.~Liu, H.~Chen, Z.~Zou, and Z.~Shi,
-\newblock CDMamba: Incorporating local clues into Mamba for remote sensing image binary change detection,
-\newblock \emph{IEEE Transactions on Geoscience and Remote Sensing}, vol.~63, 2025.
+\bibitem{zhang2025cdmamba} CDMamba: Incorporating local clues into Mamba for remote sensing image binary change detection.
 
 \end{thebibliography}
 
